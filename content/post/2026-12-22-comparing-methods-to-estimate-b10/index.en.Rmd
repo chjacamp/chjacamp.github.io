@@ -136,7 +136,7 @@ $$\begin{pmatrix} \log(\beta_{0,r}) \\ \log(\beta_{1,r}) \end{pmatrix} \sim BVN(
 
 This hierarchical component captures unit-to-unit variability by assuming that the y-intercept and rate parameters vary from resistor to resistor. Notes about the implementation of this model in Stan are given in Appendix A.
 
-The regression on $x$ in the intercept, $\beta_3$, is a term that this method requires and the pseudo failure method does not. The degradation paths can be observed to start at a different percent increase in each temperature, as highlighted in Figure 4. In the pseudo failure method, each resistor already has its own intercept, so this difference passes into $T_r$ and is picked up by the regression on temperature. The hierarchical model has to say what distribution the intercepts come from. If that distribution is the same at every temperature, then the higher intercepts at 173 degrees can only be explained as unit-to-unit variability. Since $\rho$ is positive, part of the higher rate at 173 degrees is explained the same way, which makes $\beta_2$ too small and the rate at 50 degrees too fast.
+The regression on $x$ in the intercept, $\beta_3$, is a term that this method requires and the pseudo failure method does not. The degradation paths can be observed to start at a different percent increase in each temperature, as highlighted in Figure 4. In the pseudo failure method, each resistor already has its own intercept, so this difference passes into $T_r$ and is picked up by the regression on temperature. However, the hierarchical model must specify a distribution for the intercepts. If that distribution is the same at every temperature, then the higher intercepts at 173 degrees can only be explained as unit-to-unit variability. Since $\rho$ is positive, part of the higher rate at 173 degrees is explained the same way, which makes $\beta_2$ too small and the rate at 50 degrees too fast.
 
 ```{r fig4, fig.height=3, fig.cap='Figure 4: Percent Increase at the First Measurement (452 Hours) in Each Temperature Condition'}
 data %>% filter(Thousands.of.Hours == .452) %>%
@@ -185,7 +185,7 @@ knitr::kable(data.frame(check.names=FALSE, Temperature=c(50, 50), `Interval Type
   align='llrr', caption='Table 2: Estimates of B10 using Hierarchical Model Method')
 ```
 
-The use of Bayesian procedures here is largely pragmatic. Nothing about the model requires them: maximizing the likelihood, with $(\beta_{0,r}, \beta_{1,r})$ integrated out, gives a B10 of `r sprintf('%.1f', res$ml$b10)` with a 95% bootstrap interval of `r ci(res$ml$q)`. What the posterior samples give us is the distribution of B10 without much extra work.
+The use of Bayesian procedures here is largely pragmatic. Nothing about the model requires them. That is, we could go about maximizing the likelihood, with $(\beta_{0,r}, \beta_{1,r})$ integrated out, which gives a B10 of `r sprintf('%.1f', res$ml$b10)` with a 95% bootstrap interval of `r ci(res$ml$q)`. What the posterior samples give us is the distribution of B10 without much extra work.
 
 ## Conclusions
 

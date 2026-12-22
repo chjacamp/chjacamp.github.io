@@ -353,8 +353,7 @@ degradation paths can be observed to start at a different percent
 increase in each temperature, as highlighted in Figure 4. In the pseudo
 failure method, each resistor already has its own intercept, so this
 difference passes into <span class="math inline">\(T_r\)</span> and is
-picked up by the regression on temperature. The hierarchical model has
-to say what distribution the intercepts come from. If that distribution
+picked up by the regression on temperature. However, the hierarchical model must specify a distribution for the intercepts. If that distribution
 is the same at every temperature, then the higher intercepts at 173
 degrees can only be explained as unit-to-unit variability. Since <span
 class="math inline">\(\rho\)</span> is positive, part of the higher rate
@@ -478,9 +477,9 @@ Method</caption>
 </tbody>
 </table>
 <p>The use of Bayesian procedures here is largely pragmatic. Nothing
-about the model requires them: maximizing the likelihood, with <span
+about the model requires them. That is, we could go about maximizing the likelihood, with <span
 class="math inline">\((\beta_{0,r}, \beta_{1,r})\)</span> integrated
-out, gives a B10 of 259.0 with a 95% bootstrap interval of (184.2,
+out, which gives a B10 of 259.0 with a 95% bootstrap interval of (184.2,
 413.2). What the posterior samples give us is the distribution of B10
 without much extra work.</p>
 </div>
