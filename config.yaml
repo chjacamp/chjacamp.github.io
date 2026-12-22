@@ -12,7 +12,7 @@ params:
   author: Christopher Campbell
   customCss: ["css/styles.css"]
   customJs: ["js/jquery.js", "js/custom_jquery.js"]
-  description: Doing statistics. Wrongly.
+  description: Doing statistics with care.
   favicon: favicons/
   images: images/site-feature-image.png
   keywords: ''

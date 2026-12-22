@@ -1,0 +1,247 @@
+---
+title: "A Comparison of Methods to Estimate B10 from Repeated Measures Degradation Test Data"
+author: "Christopher Campbell"
+date: '2026-12-22'
+output:
+  html_document:
+    df_print: paged
+categories: []
+tags: []
+DisableComments: no
+slug: []
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, error = FALSE, warning = FALSE,
+                      fig.align = 'center', fig.height = 4, fig.width = 6, dpi = 200, dev = 'png')
+library(ggplot2)
+library(ggthemes)
+library(scales)
+suppressMessages(library(dplyr))
+theme_Publication <- function(base_size=10, base_family="sans") {
+  theme_foundation(base_size=base_size, base_family=base_family) +
+    theme(plot.title = element_text(face="bold", size=rel(1.2), hjust=0.5, margin=margin(0,0,20,0)),
+          panel.background = element_rect(colour=NA, fill='white'),
+          plot.background = element_rect(colour=NA, fill='white'),
+          panel.border = element_rect(colour=NA),
+          axis.title = element_text(face="bold", size=rel(1)),
+          axis.title.y = element_text(angle=90, vjust=2),
+          axis.title.x = element_text(vjust=-0.2),
+          axis.line.x = element_line(colour="black"),
+          axis.line.y = element_line(colour="black"),
+          axis.ticks = element_line(),
+          panel.grid.major = element_line(colour="#f0f0f0"),
+          panel.grid.minor = element_blank(),
+          legend.position = 'none',
+          plot.margin = unit(c(4,4,2,2), "mm"),
+          strip.background = element_rect(colour="#f0f0f0", fill="#f0f0f0"),
+          strip.text = element_text(face="bold"))
+}
+data <- read.csv('data/Resistor.csv')
+names(data) <- c('Percent.Increase', 'Resistor.ID', 'DegreesC', 'Thousands.of.Hours')
+temps <- c(50, 83, 133, 173)
+degrees_label <- labeller(DegreesC = function(string) paste(string, 'Degrees'))
+res <- readRDS("results/results.rds")   # written by fit.R
+res$ml <- readRDS("results/ml.rds")     # written by maximum_likelihood.R
+res$other <- readRDS("results/other.rds") # the two variations mentioned in the conclusions
+ci <- function(x) sprintf('(%.1f, %.1f)', x[1], x[2])
+```
+
+## Introduction
+
+Repeated Measures Degradation Test (RMDT) data are useful for generating inference about the failure time of a unit where the failure is defined to occur at some threshold of degradation. In these data, the units can be measured without any destructive effects on the unit.
+
+There are two competing methods for conducting inference about the failure time distribution of these data: by generating "pseudo failures" from a model for the RMDT data and then subsequently fitting a failure time distribution to these pseudo failures, which is what JMP does; or by modeling the RMDT data directly and getting the failure time distribution from that model. We compare the benefits and limitations of the two.
+
+Specifically, we have data from resistors tested at three temperatures: 83, 133, and 173 degrees Celsius. The actual problem is to infer B10, the time by which 10% of units have failed, for resistors operating at 50 degrees Celsius, a use condition far below what was observed in the actual test.
+
+This is a revised version of a project for STAT 533, the reliability course at Iowa State University.
+
+## Data
+
+The dataset of interest comes from a 1993 study by Suzuki, Maki, and Yokogawa. The data include measures of the resistance of 29 resistors, each at various times (452, 1030, 4341, and 8084 hours). Additionally, resistors were randomly assigned to 3 different levels of temperature - 83, 133, and 173 degrees Celsius. The authors defined a failure of a resistor to occur when resistance has increased by 5% above its initial value. As we are interested in characterizing the failure time distribution as a function of degradation, we define our response variable as the percent increase in resistance of a resistor. In Figure 1, we show the percent increase in resistance at each temperature as a function of thousands of active hours on each resistor.
+
+```{r fig1, fig.cap='Figure 1: Observed Degradation Paths'}
+data %>% ggplot(aes(x=Thousands.of.Hours, y=Percent.Increase, group=Resistor.ID,
+                    col=factor(DegreesC, levels=temps))) +
+  geom_line() + geom_point(size=1) + theme_Publication() +
+  facet_wrap(.~DegreesC, labeller=degrees_label) +
+  geom_hline(yintercept=5, colour="red", linetype="dashed") +
+  ylab('% Increase') + xlab('Thousands of Hours') + scale_color_discrete(drop=FALSE)
+```
+
+Defining a failure at 5% increase means that we only observe failures in the final temperature group. Extrapolation at the 133 degree group seems reasonable, while extrapolation of the 83 degree group could have large associated uncertainty. This may have severe consequences for our estimation at the use case of 50 degrees Celsius, where B10 may end up being very large.
+
+Simply taking averages in the lowest temperature condition (that which is closest to the use condition of 50 degrees Celsius), we fit a basic linear model that shows the amount of extrapolation needed for the average resistor in this temperature group to fail, shown in Figure 2. Since the hours on test of the resistors only go to $8.08\cdot10^3$ hours, we will be making inference about failures at more than ten times the observed test hours.
+
+```{r fig2, fig.cap='Figure 2: Degradation Path Extrapolation from Linear Model in 83 Degree Celsius Group'}
+data %>% filter(DegreesC == 83) %>% group_by(Thousands.of.Hours) %>%
+  summarize(Percent.Increase=mean(Percent.Increase)) %>%
+  ggplot(aes(x=Thousands.of.Hours, y=Percent.Increase)) + theme_Publication() +
+  geom_hline(yintercept=5, colour="red", linetype="dashed") +
+  ylab('% Increase') + xlab('Thousands of Hours') +
+  stat_smooth(method='lm', fullrange=TRUE) + geom_point(size=1) + xlim(0, 125)
+```
+
+## Pseudo failure Method
+
+JMP fits a linear degradation path to each resistor.[^jmp] That is, for resistor $r$ in temperature condition $x$ and time $t$, we have
+
+$$Y_{t,x,r} = \xi(t, r) + \epsilon,$$
+
+where $\xi(t, r) = \beta_{0,r}+\beta_{1,r}\,t$ and $\epsilon \sim N(0, \sigma_e^2)$. Thus, for a given resistor $r$, $\beta_{0,r}$ is the intercept of the degradation model while $\beta_{1,r}$ is a rate parameter. Each resistor gets its own intercept and slope. A single $\sigma_e$ is assumed for all resistors, and the temperature $x$ is not used yet. The fitted lines are shown in Figure 3.
+
+[^jmp]: Unfortunately, as is usual practice with JMP, the exact model for generating pseudo failures is not given. The fitted lines are identical to a separate least squares fit for each resistor, and the standard errors of the slopes match a single $\sigma_e$ pooled over all of them.
+
+```{r fig3, fig.cap='Figure 3: Degradation Path Estimation from JMP'}
+jmp <- read.csv('data/jmp_final_model.csv')
+jmp %>% ggplot() +
+  geom_abline(aes(slope=Slope, intercept=Intercept, col=factor(DegreesC, levels=temps))) +
+  theme_Publication() + facet_wrap(.~DegreesC, labeller=degrees_label) +
+  geom_hline(yintercept=5, colour="red", linetype="dashed") +
+  ylab('% Increase') + xlab('Thousands of Hours') + ylim(0,12) + xlim(0,10) +
+  geom_point(data=data, aes(x=Thousands.of.Hours, y=Percent.Increase), col='black', alpha=.4, size=1) +
+  scale_color_discrete(drop=FALSE)
+```
+
+To implement the pseudo failure method, JMP defines a pseudo failure for each resistor as $T_{r} \equiv \inf\{ t: \, \hat{\xi}(t, r)\geq5\}$. That is, JMP defines a pseudo failure as occurring when the fitted lines in Figure 3 first cross 5%.
+
+In order to estimate B10, we fit a log-normal and Weibull failure time regression model to the pseudo failures $T_r$. For the regression relationship, we made use of the Arrhenius relationship for the temperature $x$, $A(x) = \frac{11604.52}{x+273.15}$, as a regressor in $\mu$ of each distribution. This is the only place that temperature enters. The estimates of B10 from this model are given below in thousands of hours, along with their 95% confidence intervals.
+
+```{r tab1}
+knitr::kable(data.frame(check.names=FALSE, Temperature=c(50, 50), Distribution=c('Log-normal', 'Weibull'),
+  B10=c('281.0', '271.9'), `95% CI`=c('(178.3, 442.7)', '(172.4, 428.6)')),
+  align='llrr', caption='Table 1: Estimates of B10 using Pseudo failure Method')
+```
+
+## Hierarchical Model Method
+
+As before, take $Y_{t,x,r}$ to be the percent increase in resistance of resistor $r$ at temperature $x$ and time $t$. We assume the following distribution for the data:
+
+$$Y_{t,x,r} \sim N(\, \xi(t, x, x_0, r),\, \sigma_{e,x}^2),$$
+
+where
+
+$$\xi(t, x, x_0, r) = \beta_{0,r}\exp[-\beta_3 A(x, x_0)]+\beta_{1,r}\exp[-\beta_2 A(x, x_0)]\,t.$$
+
+This time, we will make use of a centered Arrhenius relationship for $x$ and $x_0$, taking $x_0=40$ and defining
+
+$$A(x, x_0) = \frac{11604.52}{x+273.15} - \frac{11604.52}{40+273.15}.$$
+
+The parameter $\beta_2$ is the acceleration factor on this centered Arrhenius relationship, which perhaps relates to prior knowledge on the part of the engineers. The parameter $\beta_{1,r}$ gives the absolute value of the degradation rate with respect to $t$ at $x_0$. This implies that $\beta_2$ acts to "scale" this rate multiplicatively with $A(x,x_0)$. Finally, $\beta_{0,r}$ is simply the y intercept at $x_0$, and $\beta_3$ scales it with temperature in the same way. The error has its own standard deviation $\sigma_{e,x}$ at each temperature.
+
+For this method, we include a log-normal hierarchical component for the pair $(\beta_{0,r}, \beta_{1,r})$. Specifically, for a given resistor $r$, take
+
+$$\begin{pmatrix} \log(\beta_{0,r}) \\ \log(\beta_{1,r}) \end{pmatrix} \sim BVN(\mu_{\log(\beta_0)}, \mu_{\log(\beta_1)}, \sigma_{\log(\beta_0)}, \sigma_{\log(\beta_1)}, \rho).$$
+
+This hierarchical component captures unit-to-unit variability by assuming that the y-intercept and rate parameters vary from resistor to resistor. Notes about the implementation of this model in Stan are given in Appendix A.
+
+The regression on $x$ in the intercept, $\beta_3$, is a term that this method requires and the pseudo failure method does not. The degradation paths can be observed to start at a different percent increase in each temperature, as highlighted in Figure 4. In the pseudo failure method, each resistor already has its own intercept, so this difference passes into $T_r$ and is picked up by the regression on temperature. The hierarchical model has to say what distribution the intercepts come from. If that distribution is the same at every temperature, then the higher intercepts at 173 degrees can only be explained as unit-to-unit variability. Since $\rho$ is positive, part of the higher rate at 173 degrees is explained the same way, which makes $\beta_2$ too small and the rate at 50 degrees too fast.
+
+```{r fig4, fig.height=3, fig.cap='Figure 4: Percent Increase at the First Measurement (452 Hours) in Each Temperature Condition'}
+data %>% filter(Thousands.of.Hours == .452) %>%
+  ggplot(aes(x=factor(DegreesC), y=Percent.Increase, col=factor(DegreesC, levels=temps))) +
+  geom_point(size=1.6, alpha=.7) + theme_Publication() +
+  ylim(0, NA) + ylab('% Increase') + xlab('Degrees Celsius') + scale_color_discrete(drop=FALSE)
+```
+
+The hierarchical model is also sensitive to how the error is specified, while the pseudo failure method is not. The residual standard deviation around the lines in Figure 3 is 0.04, 0.07, and 0.34 in the 83, 133, and 173 degree groups. In the pseudo failure method, the least squares lines are the same whatever $\sigma_e$ is, so assuming a single value has no effect on B10. In the hierarchical model, $\sigma_{e,x}$ determines how much each resistor's own path is weighed against the distribution it came from. With a single $\sigma_e$, the noise at 173 degrees makes the paths at 83 degrees, the group closest to the use condition, look much less certain than they are. Note that no $\sigma_{e,x}$ is needed at 50 degrees, since $T_r$ is defined by when the path $\xi$ crosses 5% and not by when a measurement does.
+
+We fit the model with Bayesian procedures. A joint distribution for the prior is needed, where the parameters are $\boldsymbol{\theta} \equiv (\beta_2, \beta_3, \mu_{\log(\beta_0)}, \mu_{\log(\beta_1)},$ $\sigma_{\log(\beta_0)}, \sigma_{\log(\beta_1)}, \rho,$ $\sigma_{e,83}, \sigma_{e,133}, \sigma_{e,173})$. We used a NORM<0,2> prior for $\beta_2$ and $\beta_3$, a NORM<0,10> prior for $\mu_{\log(\beta_0)}$ and $\mu_{\log(\beta_1)}$, and a student-t<1,0,2> prior for the standard deviations $\sigma_{\log(\beta_0)}, \sigma_{\log(\beta_1)}$, and $\sigma_{e,x}$, truncated to be positive. The correlation was given a NORM<0,1> prior truncated to [-1,1]. Each prior distribution above is assumed jointly independent of one another.
+
+For inference based on the posterior distribution, we used the Stan MCMC sampler to generate samples from the joint posterior distribution of the parameters (Appendix A). We ran four chains with 20,000 samples, discarding 10,000 from each chain as "warmup" iterations. This left 40,000 samples from the joint posterior. Traceplots and the Gelman-Rubin statistic revealed no obvious problems. There were no divergent transitions.
+
+The parameters were not of direct interest and so a summary table of those parameters is given in Appendix B. We will, however, note that $\rho$ was positive, which would be expected since units degrading at a faster rate may have some intrinsic material weakness at time 0. Also, $\sigma_{\log(\beta_0)}$ and $\sigma_{\log(\beta_1)}$ were both well away from 0, indicating good evidence for the inclusion of the hierarchical distribution.
+
+Given the posterior distribution, we were able to estimate the failure time distribution by simulating $N_c=20{,}000$ draws from the posterior path $\xi(t, x, x_0, \boldsymbol{\theta}|y)$. The essential idea is to understand that $T_r \equiv \inf \{t: \xi(t, x, x_0, \boldsymbol{\theta}|y)\geq5\}$ is simply a random variable whose joint distribution $p(T_r, \boldsymbol{\theta}|y)$ can be marginalized by Monte Carlo methods, i.e. sampling from $\boldsymbol{\theta}|y$ and then computing $T_r|(\boldsymbol{\theta}|y)$.[^degenerate] The method is detailed in Appendix C.
+
+[^degenerate]: If this seems odd because the distribution of $T_r$ is degenerate given a resistor's path, just recall the math works regardless.
+
+A sample of the posterior draws from the degradation paths is given below in Figure 5. In Figure 6, we show a sample of the estimated failure time distributions.
+
+```{r fig5, fig.cap='Figure 5: Posterior Degradation Path Estimates'}
+res$paths %>% ggplot() +
+  geom_segment(aes(x=0, xend=9, y=b0, yend=b0+9*b1, col=factor(DegreesC, levels=temps)), alpha=.2) +
+  coord_cartesian(ylim=c(0,12), xlim=c(0,10)) +
+  geom_point(data=data, aes(x=Thousands.of.Hours, y=Percent.Increase), col='black', alpha=.4, size=1) +
+  theme_Publication() + facet_wrap(.~DegreesC, labeller=degrees_label) +
+  geom_hline(yintercept=5, colour="red", linetype="dashed") +
+  ylab(expression(bold(xi(t)))) + xlab('Thousands of Hours') + scale_color_discrete(drop=FALSE)
+```
+
+```{r fig6, fig.cap='Figure 6: Posterior Failure Time Distribution Estimates. The dashed line marks 10% failed.'}
+res$cdfs %>% ggplot(aes(x=t, y=Ft, group=draw, col=factor(DegreesC, levels=temps))) +
+  geom_line(alpha=.2) + ylim(0,1) + xlim(0,400) + theme_Publication() +
+  facet_wrap(.~DegreesC, labeller=degrees_label, scales='free') +
+  geom_hline(yintercept=.1, colour="red", linetype="dashed") +
+  ylab('F(t)') + xlab('Thousands of Hours') + scale_color_discrete(drop=FALSE)
+```
+
+The failure time distributions were then interpolated to give 95% credible intervals of B10. Both a highest posterior density interval and 2.5/97.5% quantiles are given, in thousands of hours.
+
+```{r tab2}
+knitr::kable(data.frame(check.names=FALSE, Temperature=c(50, 50), `Interval Type`=c('Highest Posterior Density', '2.5/97.5% Quantiles'),
+  B10=sprintf('%.1f', rep(res$b10$mean, 2)), `95% CI`=c(ci(res$b10$hdi), ci(res$b10$q))),
+  align='llrr', caption='Table 2: Estimates of B10 using Hierarchical Model Method')
+```
+
+The use of Bayesian procedures here is largely pragmatic. Nothing about the model requires them: maximizing the likelihood, with $(\beta_{0,r}, \beta_{1,r})$ integrated out, gives a B10 of `r sprintf('%.1f', res$ml$b10)` with a 95% bootstrap interval of `r ci(res$ml$q)`. What the posterior samples give us is the distribution of B10 without much extra work.
+
+## Conclusions
+
+The models showed good agreement. The point estimate from the hierarchical model (under MSE loss) was within the confidence intervals of the JMP pseudo failure method and vice versa.
+
+That agreement depends on the regression on $x$ in the intercept. Without $\beta_3$, the hierarchical model gives a B10 of `r sprintf('%.1f', res$other$common$mean)` with a 95% interval of `r ci(res$other$common$q)`. The error matters less. With $\beta_3$ but a single $\sigma_e$, the methods still agree, with a B10 of `r sprintf('%.1f', res$other$single$mean)` and a 95% interval of `r ci(res$other$single$q)`.
+
+The intervals were also about the same width relative to the size of B10. The upper limit is about `r sprintf('%.1f', res$b10$q[2]/res$b10$q[1])` times the lower limit for both the log-normal pseudo failure method and the 2.5/97.5% quantiles above. In the pseudo failure method we drew $T$ according to $E[T|\boldsymbol{x},t]$ while ignoring $Var[T|\boldsymbol{x},t]$, so we would expect its intervals to be too tight, but that is not apparent in these data.
+
+A limitation in the application of the hierarchical model is the stability of the sampling setup. In hierarchical models, there is always a fight between the sources of variability in $\sigma_{e,x}$ and $(\sigma_{\log(\beta_0)}, \sigma_{\log(\beta_1)})$. This can lead to problematic geometry in the posterior (funnel shapes) and divergent transitions, which is why the model in Appendix A is written in terms of standard normals.
+
+## References
+
+JMP®, Version 16.1.0. SAS Institute Inc., Cary, NC, 1989–2021.
+
+Meeker, William Q., Luis A. Escobar, and Francis G. Pascual. *Statistical Methods for Reliability Data*, Second Edition. John Wiley & Sons, 2022.
+
+Suzuki, K., K. Maki, and S. Yokogawa. "An analysis of degradation data of a carbon film and properties of the estimators." *Statistical Sciences and Data Analysis* (1993): 501-511.
+
+## Appendix A: Stan Model
+
+The Stan model is typical of a hierarchical regression model and is given below. The bivariate log-normal was coded by specifying normal distributions for $\log(\beta_{0,r})$ and $\log(\beta_{1,r})|\log(\beta_{0,r})$ (which is equivalent to the joint specification given, since $\log(p(\beta_0, \beta_1)) =$ $\log(p(\beta_1|\beta_0)) + \log(p(\beta_0))$). The specification was made by exponentiating location-scale adjusted standard normals, so that a log-Jacobian did not have to be computed.
+
+Combining the hierarchical component with the fixed (but unknown) effects $\beta_2$ and $\beta_3$, the data model may be written succinctly as:
+
+$$Y \sim MVN( \,X\boldsymbol{\beta}_0 \odot \exp[-\beta_3 A(\boldsymbol{x}, x_0)] + X\boldsymbol{\beta}_1 \odot \exp[-\beta_2 A(\boldsymbol{x}, x_0)] \odot \boldsymbol{t}\,, \; \mathrm{diag}(\boldsymbol{\sigma}_{e,\boldsymbol{x}}^2) ),$$
+
+where $X$ is the random effect design matrix giving the linear map from data rows to resistors, $\boldsymbol{t}$ the vector of times for each resistor (ordered by resistor), $\boldsymbol{x}$ the vector of temperatures for each resistor (ordered by resistor), $\boldsymbol{\sigma}_{e,\boldsymbol{x}}$ the vector of error standard deviations at those temperatures, and $\odot$ represents element-wise vector multiplication. Assume all functions are vector-valued in the obvious way.
+
+```{r stan, echo=FALSE, results='asis'}
+cat('```stan', readLines('project_stan.stan'), '```', sep='\n')
+```
+
+## Appendix B: Parameter Estimate Summary Table
+
+```{r tab3}
+knitr::kable(res$theta, digits=2, row.names=FALSE, escape=FALSE, align='lrrr', caption='Table 3: Hierarchical Model Parameter Estimates')
+```
+
+## Appendix C: Details for Sampling the Distribution of $T_r$
+
+Adapted from Meeker, Escobar, Pascual (2022).
+
+**Data:** Posterior samples $\boldsymbol{\theta}|y$
+
+**Result:** $N_c$ samples of $F_T(t)$
+
+**for** $n_c$ in $1,2,...,N_c$ **do**
+
+1. Obtain a single sample from $\boldsymbol{\theta}|y$ to generate $N$ realizations of $(\beta_0, \beta_1)$ from their log-normal distribution.
+2. Given these realizations, simulate $N$ paths $\xi(t, x, x_0, \boldsymbol{\theta}|y)$.
+3. Compute the time $T=t$ at which each $\xi$ crosses the soft-threshold failure, which provides a draw $t$ from the failure time distribution of $T$. Since $\xi$ is linear in $t$, this is just $T = \frac{5-\beta_0\exp[-\beta_3 A(x,x_0)]}{\beta_1\exp[-\beta_2 A(x,x_0)]}$, or 0 if the path starts above 5%.
+4. Compute $\hat{F}(t) = \frac{\text{No. Simulated First Crossing Times } \leq \, t}{N}$.
+
+R code is given below implementing the above algorithm.
+
+```{r code, echo=FALSE, results='asis'}
+cat('<details><summary>Show the R code</summary>', '', '```r', readLines('fit.R'), '```', '', '</details>', sep='\n')
+```
