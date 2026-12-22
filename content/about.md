@@ -3,14 +3,14 @@ aliases:
 - about-us
 - about-hugo
 - contact
-author: Hugo Authors
+author: Christopher Campbell
 date: "2019-02-28"
-description: Hugo, the world's fastest framework for building websites
+description: Doing statistics with care.
 title: About
 ---
 
-Welcome to my blog. I am a graduate student at Iowa State Department of Statistics and a corporate research assistant (RA) to After, Inc., a leading warranty analytics firm.
+Welcome to my blog. I am a data scientist at Domestic & General and a graduate student in the Department of Statistics at Iowa State University.
 
-In my free time, I enjoy bouldering and watching "Among Us" streamers. 
+In my free time, I enjoy climbing and chess. I'm occasionally in the top 1% of bullet players on chess.com, where I play as [BayesRegret](https://www.chess.com/member/bayesregret).
 
-
+![Topping out on a climb above a river](/images/climbing.jpg)
