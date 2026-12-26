@@ -78,4 +78,18 @@
 
     <!-- Twitter Cards -->
     {{ template "_internal/twitter_cards.html" . }}
+
+    {{ if and .IsPage (eq .Type "post") -}}
+    <!-- Articles have no sidebar: center the text and let the menu bar span the page -->
+    <style>
+    .article .page-top { width: 100%; }
+    .article .content { float: none; position: static; width: auto; max-width: 860px; margin: 0 auto; padding: 60px 0 0; }
+    @media screen and (min-width: 961px) {
+        .article .page-top .nav { float: none; box-sizing: border-box; width: auto; max-width: 860px; margin: 0 auto; }
+    }
+    @media print {
+        .article .content { max-width: none; padding-top: 0; }
+    }
+    </style>
+    {{- end }}
 </head>

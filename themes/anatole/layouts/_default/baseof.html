@@ -17,9 +17,10 @@
 
 
 {{- partial "head.html" . -}}
-<body>
+{{- $isArticle := and .IsPage (eq .Type "post") }}
+<body{{ if $isArticle }} class="article"{{ end }}>
 
-{{- partial "sidebar.html" . -}}
+{{- if not $isArticle }}{{ partial "sidebar.html" . }}{{ end -}}
 <div class="main">
     {{ partial "navbar.html" . }}
     <div class="autopagerize_page_element">
