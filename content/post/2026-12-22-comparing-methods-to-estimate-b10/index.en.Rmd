@@ -47,6 +47,8 @@ res$other <- readRDS("results/other.rds") # the two variations mentioned in the 
 ci <- function(x) sprintf('(%.1f, %.1f)', x[1], x[2])
 ```
 
+*Class project for STAT 533 (Reliability) at Iowa State University, Spring 2022. Revised in December 2026 with some new analysis. It uses published data from a 1993 study.*
+
 ## Introduction
 
 Repeated Measures Degradation Test (RMDT) data are useful for generating inference about the failure time of a unit where the failure is defined to occur at some threshold of degradation. In these data, the units can be measured without any destructive effects on the unit.
@@ -54,8 +56,6 @@ Repeated Measures Degradation Test (RMDT) data are useful for generating inferen
 There are two competing methods for conducting inference about the failure time distribution of these data: by generating "pseudo failures" from a model for the RMDT data and then subsequently fitting a failure time distribution to these pseudo failures, which is what JMP does; or by modeling the RMDT data directly and getting the failure time distribution from that model. We compare the benefits and limitations of the two.
 
 Specifically, we have data from resistors tested at three temperatures: 83, 133, and 173 degrees Celsius. The actual problem is to infer B10, the time by which 10% of units have failed, for resistors operating at 50 degrees Celsius, a use condition far below what was observed in the actual test.
-
-This is a revised version of a project for STAT 533, the reliability course at Iowa State University.
 
 ## Data
 
